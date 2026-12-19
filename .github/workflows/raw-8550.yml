@@ -78,6 +78,7 @@ jobs:
           sudo apt-get install -y gettext libenchant-2-2 redis-tools
           uv sync --directory app --group test
           uv pip install --python app/.venv/bin/python playwright
+          uv pip uninstall --python app/.venv/bin/python django-debug-toolbar
       - name: Build and collect actual Eventyay assets
         working-directory: app
         run: |

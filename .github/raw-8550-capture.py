@@ -16,7 +16,7 @@ with sync_playwright() as playwright:
         args=['--no-sandbox', '--disable-dev-shm-usage'],
     )
     context = browser.new_context(
-        viewport={'width': 1280, 'height': 800}, device_scale_factor=1, locale='en-US',
+        viewport={'width': 900, 'height': 800}, device_scale_factor=1, locale='en-US',
         reduced_motion='reduce',
     )
     context.add_cookies([{'name': session['name'], 'value': session['value'], 'url': origin}])
@@ -34,5 +34,19 @@ with sync_playwright() as playwright:
     page.evaluate('document.fonts.ready')
     page.wait_for_timeout(500)
     print('Field:', field.bounding_box(), 'Menu:', panel.bounding_box())
+    print('Word layout:', panel.locator('.choices__item--choice').evaluate_all("""items => items.map(item => {
+      const walker = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
+      let node;
+      const split = [];
+      while ((node = walker.nextNode())) {
+        for (const word of node.textContent.matchAll(/\\p{L}+/gu)) {
+          const range = document.createRange();
+          range.setStart(node, word.index);
+          range.setEnd(node, word.index + word[0].length);
+          if (range.getClientRects().length > 1) split.push(word[0]);
+        }
+      }
+      return {label: item.textContent, split};
+    })"""))
     page.screenshot(path=str(temp / (sys.argv[1] + '.png')), animations='disabled')
     browser.close()

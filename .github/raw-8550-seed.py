@@ -38,7 +38,7 @@ with scopes_disabled():
                 email=name.lower().replace(' ', '.') + '@example.com', password=None,
                 fullname=name, locale='en',
             )
-            SpeakerProfile.objects.get_or_create(user=speaker, event=event)
+            SpeakerProfile.objects.get_or_create(user=speaker, event=event, defaults={'has_arrived': name == 'Alex Morgan'})
     client = Client()
     client.force_login(user)
     (Path(os.environ['RUNNER_TEMP']) / 'session.json').write_text(json.dumps({
