@@ -1,0 +1,111 @@
+name: Raw Eventyay Speakers screenshots
+on:
+  push:
+    branches: [visual/8550-dropdown-comparison]
+    paths: ['.github/workflows/raw-8550.yml', '.github/raw-8550-seed.py', '.github/raw-8550-capture.py']
+permissions:
+  contents: read
+jobs:
+  screenshot:
+    name: Speakers - ${{ matrix.label }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: before
+            revision: 121fb3930f4db3e80a6638a4a130693e98b354c7
+          - label: after
+            revision: 9074450d7925e25236d515498c5526fbe5518ed3
+    env:
+      EVY_POSTGRES_USER: eventyay
+      EVY_POSTGRES_PASSWORD: eventyay
+      EVY_POSTGRES_DB: eventyay-db
+      EVY_POSTGRES_HOST: localhost
+      EVY_POSTGRES_PORT: "5432"
+      EVY_REDIS_URL: redis://localhost:6379/0
+      EVY_SECRET_KEY: local-visual-demo-only
+      EVY_DEBUG: "true"
+      EVY_SITE_URL: http://localhost:8000
+      EVY_SHORT_URL: http://localhost:8000
+      EVY_COMPRESS_OFFLINE_REQUIRED: "false"
+      npm_config_yes: "true"
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: eventyay
+          POSTGRES_PASSWORD: eventyay
+          POSTGRES_DB: eventyay-db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U eventyay -d eventyay-db"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Select exact app revision
+        run: |
+          cp .github/raw-8550-*.py "$RUNNER_TEMP/"
+          git checkout --detach "${{ matrix.revision }}"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: app/uv.lock
+      - name: Install application dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gettext libenchant-2-2 redis-tools
+          uv sync --directory app --group test
+          uv pip install --python app/.venv/bin/python playwright
+      - name: Build and collect actual Eventyay assets
+        working-directory: app
+        run: |
+          source .venv/bin/activate
+          make npminstall
+          make staticfiles
+      - name: Migrate database and seed demo event
+        working-directory: app
+        run: |
+          .venv/bin/python manage.py migrate --noinput
+          .venv/bin/python manage.py shell < "$RUNNER_TEMP/raw-8550-seed.py"
+      - name: Capture raw browser screenshot
+        working-directory: app
+        run: |
+          .venv/bin/python manage.py runserver 127.0.0.1:8000 --noreload > "$RUNNER_TEMP/server.log" 2>&1 &
+          trap 'kill $! 2>/dev/null || true' EXIT
+          for i in {1..45}; do
+            if curl -fsS http://localhost:8000/healthcheck/ >/dev/null; then break; fi
+            sleep 2
+          done
+          if ! .venv/bin/python "$RUNNER_TEMP/raw-8550-capture.py" "${{ matrix.label }}"; then
+            tail -n 100 "$RUNNER_TEMP/server.log"
+            exit 1
+          fi
+          echo BEGIN_SCREENSHOT
+          base64 -w 512 "$RUNNER_TEMP/${{ matrix.label }}.png"
+          echo END_SCREENSHOT
+      - uses: actions/upload-artifact@v4
+        with:
+          name: speakers-${{ matrix.label }}
+          path: ${{ runner.temp }}/${{ matrix.label }}.png
