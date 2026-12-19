@@ -1,0 +1,28 @@
+name: Dropdown before-after evidence
+on:
+  push:
+    branches:
+      - visual/8550-dropdown-comparison
+    paths:
+      - '.github/workflows/visual-8550.yml'
+      - '.github/visual-8550.py'
+permissions:
+  contents: read
+jobs:
+  comparison:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Render real dropdown component from base and fix
+        run: |
+          python .github/visual-8550.py "$RUNNER_TEMP/dropdown-visual"
+          google-chrome --headless --no-sandbox --disable-dev-shm-usage --allow-file-access-from-files --virtual-time-budget=5000 --window-size=1080,640 --screenshot="$RUNNER_TEMP/dropdown-before-after.png" "file://$RUNNER_TEMP/dropdown-visual/index.html"
+          echo BEGIN_SCREENSHOT
+          base64 -w 512 "$RUNNER_TEMP/dropdown-before-after.png"
+          echo END_SCREENSHOT
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dropdown-before-after
+          path: ${{ runner.temp }}/dropdown-before-after.png
